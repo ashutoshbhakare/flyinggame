@@ -1,0 +1,6 @@
+{
+  "name": "Flak Buster '94: Retro Anti-Air Arcade",
+  "description": "Authentic 90s top-down anti-air tank arcade shooter fighting off waves of retro fighter jets, bombers, and boss planes.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

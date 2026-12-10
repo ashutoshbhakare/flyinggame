@@ -1,0 +1,841 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Flak Buster '94: Retro Anti-Air Arcade (Standalone Edition)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    body {
+      background-color: #050508;
+      color: #f1f5f9;
+      font-family: 'Press Start 2P', monospace;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      overflow-x: hidden;
+      padding: 12px;
+    }
+    .arcade-wrapper {
+      position: relative;
+      background: #11141c;
+      border: 4px solid #334155;
+      border-radius: 12px;
+      padding: 12px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.9), 0 0 30px rgba(6, 182, 212, 0.2);
+      max-width: 520px;
+      width: 100%;
+    }
+    .marquee {
+      background: linear-gradient(180deg, #1e293b 0%, #0f172a 100%);
+      border: 2px solid #475569;
+      border-radius: 6px;
+      padding: 8px;
+      text-align: center;
+      margin-bottom: 10px;
+    }
+    .marquee-title {
+      font-size: 14px;
+      color: #38bdf8;
+      text-shadow: 0 0 10px #0284c7;
+      letter-spacing: 1px;
+    }
+    .marquee-sub {
+      font-size: 8px;
+      color: #fde047;
+      margin-top: 4px;
+    }
+    .screen-container {
+      position: relative;
+      overflow: hidden;
+      border-radius: 8px;
+      border: 2px solid #1e293b;
+      background: #000;
+      aspect-ratio: 480 / 640;
+      width: 100%;
+    }
+    canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+    }
+    /* CRT Scanlines and curvature simulation */
+    .crt-overlay {
+      pointer-events: none;
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(rgba(18, 16, 16, 0) 50%, rgba(0, 0, 0, 0.35) 50%),
+                  linear-gradient(90deg, rgba(255, 0, 0, 0.03), rgba(0, 255, 0, 0.01), rgba(0, 0, 255, 0.03));
+      background-size: 100% 4px, 6px 100%;
+      box-shadow: inset 0 0 40px rgba(0, 0, 0, 0.8);
+      border-radius: 8px;
+    }
+    /* On-Screen Mobile Virtual Arcade Controls */
+    .mobile-controls {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-top: 12px;
+      gap: 8px;
+    }
+    .ctrl-dpad {
+      display: flex;
+      gap: 8px;
+    }
+    .ctrl-btn {
+      background: #1e293b;
+      border: 2px solid #475569;
+      border-radius: 8px;
+      color: #f8fafc;
+      font-family: inherit;
+      font-size: 12px;
+      padding: 12px 16px;
+      touch-action: manipulation;
+      cursor: pointer;
+      box-shadow: 0 4px 0 #0f172a;
+    }
+    .ctrl-btn:active {
+      transform: translateY(2px);
+      box-shadow: 0 2px 0 #0f172a;
+    }
+    .ctrl-btn.fire {
+      background: #0284c7;
+      border-color: #38bdf8;
+      box-shadow: 0 4px 0 #0369a1;
+      padding: 12px 20px;
+    }
+    .ctrl-btn.bomb {
+      background: #dc2626;
+      border-color: #ef4444;
+      box-shadow: 0 4px 0 #991b1b;
+    }
+    .instructions-strip {
+      font-size: 8px;
+      color: #64748b;
+      text-align: center;
+      margin-top: 10px;
+      line-height: 1.5;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="arcade-wrapper">
+    <div class="marquee">
+      <div class="marquee-title">FLAK BUSTER '94</div>
+      <div class="marquee-sub">HEAVY ANTI-AIR DEFENSE BATTALION</div>
+    </div>
+
+    <div class="screen-container">
+      <canvas id="gameCanvas" width="480" height="640"></canvas>
+      <div class="crt-overlay"></div>
+    </div>
+
+    <!-- Virtual Arcade Controls for Touch & Mobile -->
+    <div class="mobile-controls">
+      <div class="ctrl-dpad">
+        <button class="ctrl-btn" id="btnLeft">◄ LEFT</button>
+        <button class="ctrl-btn" id="btnRight">RIGHT ►</button>
+      </div>
+      <div class="ctrl-dpad">
+        <button class="ctrl-btn bomb" id="btnBomb">BOMB</button>
+        <button class="ctrl-btn fire" id="btnFire">FIRE</button>
+      </div>
+    </div>
+
+    <div class="instructions-strip">
+      DESKTOP: [◄ ► / A D] MOVE · [SPACE] FIRE · [B / X] BOMB · [P] PAUSE · [M] MUTE
+    </div>
+  </div>
+
+  <script>
+    /**
+     * FLAK BUSTER '94 - STANDALONE 8-BIT RETRO ARCADE ENGINE
+     * Clean, self-contained implementation with procedural Web Audio chiptunes & Canvas sprites.
+     */
+    (function() {
+      const CANVAS_WIDTH = 480;
+      const CANVAS_HEIGHT = 640;
+      const canvas = document.getElementById('gameCanvas');
+      const ctx = canvas.getContext('2d');
+
+      // --- 1. PROCEDURAL 8-BIT AUDIO SYNTHESIZER ---
+      class SoundEngine {
+        constructor() {
+          this.ctx = null;
+          this.isMuted = false;
+        }
+        init() {
+          if (this.ctx) return;
+          const AudioContext = window.AudioContext || window.webkitAudioContext;
+          if (AudioContext) {
+            this.ctx = new AudioContext();
+            this.masterGain = this.ctx.createGain();
+            this.masterGain.gain.setValueAtTime(0.6, this.ctx.currentTime);
+            this.masterGain.connect(this.ctx.destination);
+          }
+        }
+        resume() {
+          this.init();
+          if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume();
+        }
+        toggleMute() {
+          this.isMuted = !this.isMuted;
+          if (this.masterGain && this.ctx) {
+            this.masterGain.gain.setValueAtTime(this.isMuted ? 0 : 0.6, this.ctx.currentTime);
+          }
+        }
+        playShoot(tier = 1) {
+          if (this.isMuted) return;
+          this.init();
+          if (!this.ctx) return;
+          const t = this.ctx.currentTime;
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = tier >= 3 ? 'sawtooth' : 'square';
+          osc.frequency.setValueAtTime(tier >= 3 ? 750 : 420, t);
+          osc.frequency.exponentialRampToValueAtTime(70, t + 0.08);
+          gain.gain.setValueAtTime(0.3, t);
+          gain.gain.linearRampToValueAtTime(0.01, t + 0.08);
+          osc.connect(gain);
+          gain.connect(this.masterGain);
+          osc.start(t);
+          osc.stop(t + 0.08);
+        }
+        playExplosion(isLarge = false) {
+          if (this.isMuted) return;
+          this.init();
+          if (!this.ctx) return;
+          const dur = isLarge ? 0.6 : 0.25;
+          const bufferSize = Math.floor(this.ctx.sampleRate * dur);
+          const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+          const data = buffer.getChannelData(0);
+          for (let i = 0; i < bufferSize; i++) data[i] = Math.random() * 2 - 1;
+          const noise = this.ctx.createBufferSource();
+          noise.buffer = buffer;
+          const filter = this.ctx.createBiquadFilter();
+          filter.type = 'lowpass';
+          filter.frequency.setValueAtTime(isLarge ? 400 : 700, this.ctx.currentTime);
+          filter.frequency.exponentialRampToValueAtTime(50, this.ctx.currentTime + dur);
+          const gain = this.ctx.createGain();
+          gain.gain.setValueAtTime(isLarge ? 0.8 : 0.4, this.ctx.currentTime);
+          gain.gain.linearRampToValueAtTime(0.01, this.ctx.currentTime + dur);
+          noise.connect(filter);
+          filter.connect(gain);
+          gain.connect(this.masterGain);
+          noise.start(this.ctx.currentTime);
+        }
+        playHit() {
+          if (this.isMuted) return;
+          this.init();
+          if (!this.ctx) return;
+          const t = this.ctx.currentTime;
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'square';
+          osc.frequency.setValueAtTime(150, t);
+          osc.frequency.linearRampToValueAtTime(40, t + 0.12);
+          gain.gain.setValueAtTime(0.5, t);
+          gain.gain.linearRampToValueAtTime(0.01, t + 0.12);
+          osc.connect(gain);
+          gain.connect(this.masterGain);
+          osc.start(t);
+          osc.stop(t + 0.12);
+        }
+        playPowerup() {
+          if (this.isMuted) return;
+          this.init();
+          if (!this.ctx) return;
+          const notes = [330, 440, 554, 659, 880];
+          const t = this.ctx.currentTime;
+          notes.forEach((freq, idx) => {
+            const osc = this.ctx.createOscillator();
+            const gain = this.ctx.createGain();
+            osc.type = 'square';
+            osc.frequency.setValueAtTime(freq, t + idx * 0.04);
+            gain.gain.setValueAtTime(0.2, t + idx * 0.04);
+            gain.gain.linearRampToValueAtTime(0.01, t + idx * 0.04 + 0.08);
+            osc.connect(gain);
+            gain.connect(this.masterGain);
+            osc.start(t + idx * 0.04);
+            osc.stop(t + idx * 0.04 + 0.09);
+          });
+        }
+      }
+      const sound = new SoundEngine();
+
+      // --- 2. GAME STATE VARIABLES ---
+      let gameState = 'START'; // 'START' | 'PLAYING' | 'PAUSED' | 'GAME_OVER'
+      let score = 0;
+      let highScore = parseInt(localStorage.getItem('flak_buster_highscore') || '10000', 10);
+      let wave = 1;
+      let screenTrauma = 0;
+      let groundScrollY = 0;
+
+      // Entities
+      const player = {
+        x: CANVAS_WIDTH / 2,
+        y: CANVAS_HEIGHT - 45,
+        w: 44,
+        h: 38,
+        speed: 260,
+        armor: 3,
+        maxArmor: 3,
+        lives: 3,
+        shield: 0,
+        weaponTier: 1,
+        nukes: 2,
+        fireCooldown: 0,
+        invulnerable: 0,
+        treadOffset: 0
+      };
+
+      let enemies = [];
+      let bullets = [];
+      let particles = [];
+      let powerups = [];
+      let floatingTexts = [];
+
+      let waveTotalEnemies = 0;
+      let waveSpawnedEnemies = 0;
+      let spawnTimer = 0;
+      let isBossActive = false;
+
+      // Controls Input state
+      const keys = {};
+
+      window.addEventListener('keydown', e => {
+        keys[e.code] = true;
+        if (e.code === 'KeyP') {
+          gameState = gameState === 'PLAYING' ? 'PAUSED' : gameState === 'PAUSED' ? 'PLAYING' : gameState;
+        } else if (e.code === 'KeyM') {
+          sound.toggleMute();
+        } else if (e.code === 'KeyB' || e.code === 'KeyX') {
+          triggerNuke();
+        } else if ((e.code === 'Space' || e.code === 'Enter') && (gameState === 'START' || gameState === 'GAME_OVER')) {
+          startNewGame();
+        }
+      });
+      window.addEventListener('keyup', e => { keys[e.code] = false; });
+
+      // Mobile Touch Buttons
+      function bindTouch(btnId, code) {
+        const btn = document.getElementById(btnId);
+        if (!btn) return;
+        const press = (e) => {
+          e.preventDefault();
+          keys[code] = true;
+          if (code === 'KeyB') triggerNuke();
+          if ((code === 'Space') && (gameState === 'START' || gameState === 'GAME_OVER')) startNewGame();
+        };
+        const release = (e) => { e.preventDefault(); keys[code] = false; };
+        btn.addEventListener('touchstart', press, { passive: false });
+        btn.addEventListener('touchend', release, { passive: false });
+        btn.addEventListener('mousedown', press);
+        btn.addEventListener('mouseup', release);
+      }
+      bindTouch('btnLeft', 'ArrowLeft');
+      bindTouch('btnRight', 'ArrowRight');
+      bindTouch('btnFire', 'Space');
+      bindTouch('btnBomb', 'KeyB');
+
+      // --- 3. GAME LIFECYCLE & COMBAT ---
+      function startNewGame() {
+        sound.resume();
+        gameState = 'PLAYING';
+        score = 0;
+        wave = 1;
+        player.x = CANVAS_WIDTH / 2;
+        player.armor = 3;
+        player.lives = 3;
+        player.shield = 0;
+        player.weaponTier = 1;
+        player.nukes = 2;
+        player.invulnerable = 0;
+        enemies = [];
+        bullets = [];
+        particles = [];
+        powerups = [];
+        floatingTexts = [];
+        screenTrauma = 0;
+        startWave(1);
+      }
+
+      function startWave(w) {
+        wave = w;
+        isBossActive = w % 3 === 0;
+        waveSpawnedEnemies = 0;
+        waveTotalEnemies = isBossActive ? 1 : 12 + w * 5;
+        spawnTimer = 1.0;
+        addFloatingText(isBossActive ? '⚠ BOSS APPROACHING ⚠' : `WAVE ${w}: ENGAGE!`, CANVAS_WIDTH / 2, 220, isBossActive ? '#ef4444' : '#38bdf8');
+      }
+
+      function triggerNuke() {
+        if (gameState !== 'PLAYING' || player.nukes <= 0) return;
+        player.nukes--;
+        sound.playExplosion(true);
+        screenTrauma = 1.0;
+        bullets = bullets.filter(b => b.isPlayer);
+        enemies.forEach(e => {
+          e.hp -= e.isBoss ? 30 : 999;
+          createExplosion(e.x, e.y, 16, '#ffffff');
+          if (e.hp <= 0) destroyEnemy(e);
+        });
+        addFloatingText('TACTICAL EMP DETONATED!', CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2, '#ffffff');
+      }
+
+      function addFloatingText(text, x, y, color) {
+        floatingTexts.push({ text, x, y, vy: -35, alpha: 1.0, color });
+      }
+
+      function createExplosion(x, y, count, baseColor) {
+        const colors = [baseColor, '#f97316', '#eab308', '#ffffff'];
+        for (let i = 0; i < count; i++) {
+          const angle = Math.random() * Math.PI * 2;
+          const speed = Math.random() * 160 + 40;
+          particles.push({
+            x, y,
+            vx: Math.cos(angle) * speed,
+            vy: Math.sin(angle) * speed,
+            size: Math.random() * 4 + 2,
+            color: colors[Math.floor(Math.random() * colors.length)],
+            life: 0.4,
+            maxLife: 0.4
+          });
+        }
+      }
+
+      function destroyEnemy(e) {
+        const idx = enemies.indexOf(e);
+        if (idx !== -1) enemies.splice(idx, 1);
+        sound.playExplosion(e.isBoss || e.maxHp > 3);
+        screenTrauma = Math.min(1.0, screenTrauma + (e.isBoss ? 0.8 : 0.25));
+        createExplosion(e.x, e.y, e.isBoss ? 30 : 12, '#f97316');
+        score += e.scoreVal;
+        if (score > highScore) {
+          highScore = score;
+          localStorage.setItem('flak_buster_highscore', highScore.toString());
+        }
+        addFloatingText(`+${e.scoreVal}`, e.x, e.y, '#ffffff');
+
+        // Powerup drop chance
+        if (Math.random() < 0.22 || e.isBoss) {
+          const types = ['P', 'S', 'B', '+'];
+          const t = types[Math.floor(Math.random() * types.length)];
+          powerups.push({ x: e.x, y: e.y, type: t, vy: 60 });
+        }
+      }
+
+      function spawnEnemy() {
+        if (isBossActive) {
+          enemies.push({
+            type: 'BOSS',
+            x: CANVAS_WIDTH / 2,
+            y: -70,
+            w: 140,
+            h: 80,
+            hp: 90 + wave * 30,
+            maxHp: 90 + wave * 30,
+            speedY: 50,
+            age: 0,
+            cooldown: 1.5,
+            scoreVal: 5000 * wave,
+            isBoss: true
+          });
+          waveSpawnedEnemies++;
+        } else {
+          const types = ['SCOUT', 'BOMBER', 'STEALTH'];
+          const t = wave >= 2 ? types[Math.floor(Math.random() * types.length)] : 'SCOUT';
+          const hp = t === 'BOMBER' ? 3 : t === 'STEALTH' ? 2 : 1;
+          const w = t === 'BOMBER' ? 40 : 32;
+          const h = t === 'BOMBER' ? 36 : 30;
+          const sx = Math.random() * (CANVAS_WIDTH - 100) + 50;
+          enemies.push({
+            type: t,
+            x: sx,
+            y: -40,
+            w, h,
+            hp, maxHp: hp,
+            speedY: t === 'STEALTH' ? 180 : t === 'BOMBER' ? 110 : 140,
+            initialX: sx,
+            age: 0,
+            cooldown: Math.random() * 1.5 + 0.5,
+            scoreVal: hp * 150
+          });
+          waveSpawnedEnemies++;
+        }
+      }
+
+      function playerShoot() {
+        sound.playShoot(player.weaponTier);
+        const py = player.y - player.h / 2;
+        player.fireCooldown = 0.15;
+        if (player.weaponTier === 1) {
+          bullets.push(
+            { x: player.x - 7, y: py, vx: 0, vy: -650, r: 2.5, isPlayer: true, color: '#fef08a', dmg: 1 },
+            { x: player.x + 7, y: py, vx: 0, vy: -650, r: 2.5, isPlayer: true, color: '#fef08a', dmg: 1 }
+          );
+        } else if (player.weaponTier === 2) {
+          bullets.push(
+            { x: player.x - 9, y: py, vx: -20, vy: -700, r: 2.5, isPlayer: true, color: '#38bdf8', dmg: 1 },
+            { x: player.x, y: py - 4, vx: 0, vy: -720, r: 3, isPlayer: true, color: '#38bdf8', dmg: 1.2 },
+            { x: player.x + 9, y: py, vx: 20, vy: -700, r: 2.5, isPlayer: true, color: '#38bdf8', dmg: 1 }
+          );
+        } else {
+          bullets.push(
+            { x: player.x - 12, y: py, vx: -90, vy: -680, r: 3, isPlayer: true, color: '#facc15', dmg: 1.2 },
+            { x: player.x - 4, y: py, vx: -15, vy: -750, r: 3, isPlayer: true, color: '#facc15', dmg: 1.2 },
+            { x: player.x + 4, y: py, vx: 15, vy: -750, r: 3, isPlayer: true, color: '#facc15', dmg: 1.2 },
+            { x: player.x + 12, y: py, vx: 90, vy: -680, r: 3, isPlayer: true, color: '#facc15', dmg: 1.2 }
+          );
+        }
+      }
+
+      function damagePlayer() {
+        if (player.invulnerable > 0) return;
+        if (player.shield > 0) {
+          player.shield--;
+          sound.playHit();
+          screenTrauma = 0.35;
+          addFloatingText('SHIELD BLOCKED!', player.x, player.y - 30, '#06b6d4');
+          return;
+        }
+        player.armor--;
+        sound.playHit();
+        screenTrauma = 0.7;
+        player.invulnerable = 1.5;
+        if (player.weaponTier > 1) player.weaponTier--;
+
+        if (player.armor <= 0) {
+          player.lives--;
+          sound.playExplosion(true);
+          createExplosion(player.x, player.y, 25, '#ef4444');
+          if (player.lives <= 0) {
+            gameState = 'GAME_OVER';
+          } else {
+            player.armor = player.maxArmor;
+            player.x = CANVAS_WIDTH / 2;
+            player.invulnerable = 2.5;
+            addFloatingText('TANK REINFORCING!', CANVAS_WIDTH / 2, CANVAS_HEIGHT - 80, '#ef4444');
+          }
+        }
+      }
+
+      // --- 4. MAIN LOOP ---
+      let lastTime = performance.now();
+      function loop(now) {
+        const dt = Math.min((now - lastTime) / 1000, 0.1);
+        lastTime = now;
+
+        update(dt, now);
+        render(now);
+
+        requestAnimationFrame(loop);
+      }
+      requestAnimationFrame(loop);
+
+      function update(dt, time) {
+        groundScrollY = (groundScrollY + 80 * dt) % 32;
+        if (screenTrauma > 0) screenTrauma = Math.max(0, screenTrauma - 1.2 * dt);
+
+        // Floating texts & particles
+        for (let i = floatingTexts.length - 1; i >= 0; i--) {
+          const ft = floatingTexts[i];
+          ft.y += ft.vy * dt;
+          ft.alpha -= 0.6 * dt;
+          if (ft.alpha <= 0) floatingTexts.splice(i, 1);
+        }
+        for (let i = particles.length - 1; i >= 0; i--) {
+          const p = particles[i];
+          p.x += p.vx * dt;
+          p.y += p.vy * dt;
+          p.life -= dt;
+          if (p.life <= 0) particles.splice(i, 1);
+        }
+
+        if (gameState !== 'PLAYING') return;
+
+        // Player movement
+        let dir = 0;
+        if (keys['ArrowLeft'] || keys['KeyA']) dir -= 1;
+        if (keys['ArrowRight'] || keys['KeyD']) dir += 1;
+        player.x += dir * player.speed * dt;
+        player.x = Math.max(28, Math.min(CANVAS_WIDTH - 28, player.x));
+        if (dir !== 0) player.treadOffset += dir * 180 * dt;
+
+        if (player.invulnerable > 0) player.invulnerable = Math.max(0, player.invulnerable - dt);
+        if (player.fireCooldown > 0) player.fireCooldown -= dt;
+
+        // Continuous Fire
+        if ((keys['Space'] || keys['KeyZ'] || true) && player.fireCooldown <= 0) {
+          playerShoot();
+        }
+
+        // Bullets
+        for (let i = bullets.length - 1; i >= 0; i--) {
+          const b = bullets[i];
+          b.x += b.vx * dt;
+          b.y += b.vy * dt;
+          if (b.y < -20 || b.y > CANVAS_HEIGHT + 20) bullets.splice(i, 1);
+        }
+
+        // Powerups
+        for (let i = powerups.length - 1; i >= 0; i--) {
+          const p = powerups[i];
+          p.y += p.vy * dt;
+          if (Math.abs(p.x - player.x) < 30 && Math.abs(p.y - player.y) < 30) {
+            sound.playPowerup();
+            if (p.type === 'P') player.weaponTier = Math.min(3, player.weaponTier + 1);
+            else if (p.type === 'S') player.shield = 2;
+            else if (p.type === 'B') player.nukes = Math.min(5, player.nukes + 1);
+            else if (p.type === '+') player.armor = Math.min(player.maxArmor, player.armor + 1);
+            addFloatingText(`POWERUP [${p.type}]!`, player.x, player.y - 30, '#facc15');
+            powerups.splice(i, 1);
+          } else if (p.y > CANVAS_HEIGHT + 30) powerups.splice(i, 1);
+        }
+
+        // Spawning
+        spawnTimer -= dt;
+        if (spawnTimer <= 0 && waveSpawnedEnemies < waveTotalEnemies) {
+          spawnEnemy();
+          spawnTimer = Math.max(0.7, 2.0 - wave * 0.1);
+        }
+
+        // Enemies
+        for (let i = enemies.length - 1; i >= 0; i--) {
+          const e = enemies[i];
+          e.age += dt;
+          if (e.isBoss) {
+            if (e.y < 120) e.y += e.speedY * dt;
+            else e.x = CANVAS_WIDTH / 2 + Math.sin(e.age * 1.2) * 120;
+          } else if (e.type === 'BOMBER') {
+            e.y += e.speedY * dt;
+            e.x = e.initialX + Math.sin(e.age * 3.5) * 60;
+          } else {
+            e.y += e.speedY * dt;
+          }
+
+          // Shoot
+          e.cooldown -= dt;
+          if (e.cooldown <= 0 && e.y > 30 && e.y < CANVAS_HEIGHT - 120) {
+            e.cooldown = 1.4;
+            bullets.push({ x: e.x, y: e.y + e.h / 2, vx: 0, vy: 220, r: 3, isPlayer: false, color: '#ef4444', dmg: 1 });
+          }
+
+          if (e.y > CANVAS_HEIGHT + 50) enemies.splice(i, 1);
+        }
+
+        // Collisions: Player Bullets -> Enemies
+        for (let bi = bullets.length - 1; bi >= 0; bi--) {
+          const b = bullets[bi];
+          if (!b.isPlayer) continue;
+          for (let ei = enemies.length - 1; ei >= 0; ei--) {
+            const e = enemies[ei];
+            if (Math.abs(b.x - e.x) < (b.r + e.w / 2) && Math.abs(b.y - e.y) < (b.r + e.h / 2)) {
+              e.hp -= b.dmg;
+              bullets.splice(bi, 1);
+              if (e.hp <= 0) destroyEnemy(e);
+              break;
+            }
+          }
+        }
+
+        // Collisions: Enemy Bullets/Craft -> Player
+        for (let i = bullets.length - 1; i >= 0; i--) {
+          const b = bullets[i];
+          if (b.isPlayer) continue;
+          if (Math.abs(b.x - player.x) < (b.r + player.w * 0.4) && Math.abs(b.y - player.y) < (b.r + player.h * 0.4)) {
+            bullets.splice(i, 1);
+            damagePlayer();
+            break;
+          }
+        }
+
+        // Check wave complete
+        if (waveSpawnedEnemies >= waveTotalEnemies && enemies.length === 0) {
+          score += 1000 * wave;
+          startWave(wave + 1);
+        }
+      }
+
+      // --- 5. RENDER CANVAS ---
+      function render(time) {
+        ctx.save();
+        if (screenTrauma > 0) {
+          const m = screenTrauma * screenTrauma * 14;
+          ctx.translate((Math.random() * 2 - 1) * m, (Math.random() * 2 - 1) * m);
+        }
+
+        // Ground & Runway
+        ctx.fillStyle = '#14120e';
+        ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+        ctx.fillStyle = '#1c1917';
+        ctx.fillRect(CANVAS_WIDTH / 2 - 60, 0, 120, CANVAS_HEIGHT);
+
+        // Runway markings
+        ctx.fillStyle = '#fde047';
+        for (let y = -32; y < CANVAS_HEIGHT + 32; y += 48) {
+          ctx.fillRect(CANVAS_WIDTH / 2 - 2, y + groundScrollY, 4, 18);
+        }
+
+        // Powerups
+        powerups.forEach(p => {
+          ctx.fillStyle = p.type === 'P' ? '#eab308' : p.type === 'S' ? '#06b6d4' : '#ef4444';
+          ctx.fillRect(p.x - 10, p.y - 10, 20, 20);
+          ctx.fillStyle = '#000';
+          ctx.font = '10px "Press Start 2P"';
+          ctx.textAlign = 'center';
+          ctx.fillText(p.type, p.x, p.y + 4);
+        });
+
+        // Player Tank
+        if (gameState === 'PLAYING' || gameState === 'PAUSED') {
+          ctx.save();
+          ctx.translate(player.x, player.y);
+          if (player.invulnerable > 0 && Math.floor(time / 60) % 2 === 0) ctx.globalAlpha = 0.5;
+
+          // Treads
+          ctx.fillStyle = '#090d0b';
+          ctx.fillRect(-player.w / 2, -player.h / 2, 10, player.h);
+          ctx.fillRect(player.w / 2 - 10, -player.h / 2, 10, player.h);
+
+          // Hull
+          ctx.fillStyle = '#1e3a1e';
+          ctx.fillRect(-player.w / 2 + 8, -player.h / 2 + 4, player.w - 16, player.h - 8);
+          ctx.fillStyle = '#346337';
+          ctx.fillRect(-player.w / 2 + 12, -player.h / 2 + 8, player.w - 24, player.h - 16);
+
+          // Barrels
+          ctx.fillStyle = '#475569';
+          ctx.fillRect(-7, -player.h / 2 - 18, 4, 18);
+          ctx.fillRect(3, -player.h / 2 - 18, 4, 18);
+
+          // Turret Hatch
+          ctx.fillStyle = '#22c55e';
+          ctx.fillRect(-6, -4, 12, 8);
+
+          // Shield
+          if (player.shield > 0) {
+            ctx.strokeStyle = '#06b6d4';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.arc(0, 0, player.w * 0.8, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+
+        // Enemies
+        enemies.forEach(e => {
+          ctx.save();
+          ctx.translate(e.x, e.y);
+          if (e.isBoss) {
+            // Boss
+            ctx.fillStyle = '#292524';
+            ctx.fillRect(-e.w / 2, -e.h * 0.2, e.w, 28);
+            ctx.fillStyle = '#dc2626';
+            ctx.beginPath();
+            ctx.arc(0, 0, 14, 0, Math.PI * 2);
+            ctx.fill();
+          } else {
+            // Planes
+            ctx.fillStyle = e.type === 'BOMBER' ? '#3f3f46' : e.type === 'STEALTH' ? '#09090b' : '#475569';
+            ctx.beginPath();
+            ctx.moveTo(0, e.h / 2);
+            ctx.lineTo(-e.w / 2, -e.h / 2);
+            ctx.lineTo(e.w / 2, -e.h / 2);
+            ctx.closePath();
+            ctx.fill();
+            ctx.fillStyle = '#f59e0b';
+            ctx.fillRect(-2, -2, 4, 6);
+          }
+          ctx.restore();
+        });
+
+        // Bullets
+        bullets.forEach(b => {
+          ctx.fillStyle = b.color;
+          ctx.fillRect(b.x - b.r, b.y - b.r * 2, b.r * 2, b.r * 4);
+        });
+
+        // Particles
+        particles.forEach(p => {
+          ctx.fillStyle = p.color;
+          ctx.fillRect(p.x - p.size / 2, p.y - p.size / 2, p.size, p.size);
+        });
+
+        // Floating Text
+        floatingTexts.forEach(ft => {
+          ctx.fillStyle = ft.color;
+          ctx.font = '10px "Press Start 2P"';
+          ctx.textAlign = 'center';
+          ctx.fillText(ft.text, ft.x, ft.y);
+        });
+
+        // HUD
+        ctx.fillStyle = 'rgba(0,0,0,0.85)';
+        ctx.fillRect(0, 0, CANVAS_WIDTH, 26);
+        ctx.font = '9px "Press Start 2P"';
+        ctx.fillStyle = '#38bdf8';
+        ctx.fillText(`1UP ${score.toString().padStart(6, '0')}`, 10, 17);
+        ctx.fillStyle = '#ef4444';
+        ctx.fillText(`HI ${highScore.toString().padStart(6, '0')}`, 170, 17);
+        ctx.fillStyle = '#eab308';
+        ctx.fillText(`W:${wave}`, 320, 17);
+        ctx.fillStyle = '#ef4444';
+        ctx.fillText(`B:${player.nukes}`, 380, 17);
+
+        // State Screens
+        if (gameState === 'START') {
+          ctx.fillStyle = 'rgba(0,0,0,0.75)';
+          ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+          ctx.fillStyle = '#38bdf8';
+          ctx.font = 'bold 24px "Press Start 2P"';
+          ctx.textAlign = 'center';
+          ctx.fillText('FLAK BUSTER', CANVAS_WIDTH / 2, 220);
+          ctx.fillStyle = '#fde047';
+          ctx.font = '14px "Press Start 2P"';
+          ctx.fillText("'94 DEFENSE", CANVAS_WIDTH / 2, 255);
+          ctx.fillStyle = '#22c55e';
+          ctx.font = '11px "Press Start 2P"';
+          ctx.fillText('PRESS FIRE OR SPACE TO START', CANVAS_WIDTH / 2, 340);
+        } else if (gameState === 'PAUSED') {
+          ctx.fillStyle = 'rgba(0,0,0,0.6)';
+          ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+          ctx.fillStyle = '#facc15';
+          ctx.font = '16px "Press Start 2P"';
+          ctx.textAlign = 'center';
+          ctx.fillText('PAUSED', CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2);
+        } else if (gameState === 'GAME_OVER') {
+          ctx.fillStyle = 'rgba(0,0,0,0.85)';
+          ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+          ctx.fillStyle = '#ef4444';
+          ctx.font = '22px "Press Start 2P"';
+          ctx.textAlign = 'center';
+          ctx.fillText('GAME OVER', CANVAS_WIDTH / 2, 230);
+          ctx.fillStyle = '#fff';
+          ctx.font = '11px "Press Start 2P"';
+          ctx.fillText(`FINAL SCORE: ${score}`, CANVAS_WIDTH / 2, 290);
+          ctx.fillStyle = '#22c55e';
+          ctx.fillText('PRESS FIRE TO RETRY', CANVAS_WIDTH / 2, 360);
+        }
+
+        ctx.restore();
+      }
+    })();
+  </script>
+</body>
+</html>

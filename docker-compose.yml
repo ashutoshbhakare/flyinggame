@@ -1,0 +1,9 @@
+services:
+  flak-buster:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: flak-buster-94:latest
+    ports:
+      - "3000:80"
+    restart: unless-stopped
